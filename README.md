@@ -8,6 +8,8 @@ The app is configured against the existing shared trip backend. Authorize the Pa
 
 After Google sign-in, the trip administrator can find each traveller’s Firebase UID in **Authentication → Users**. Add a Firestore document at `trips/disney-2027/members/<uid>` with a string field `role` set to `editor` or `reader`. Members can swap park dates and editors can also publish a new itinerary.
 
-On the site, sign in as an editor and upload the private guide JSON under **Update the trip guide**. Both travellers will see the published guide and subsequent swaps. Park date changes here are separate from Disney bookings.
+On the site, sign in as an editor and upload the private guide JSON under **Update the trip guide**. Both travellers will see the published guide, park date swaps and shared itinerary checkmarks. Progress is stored by park and stop ID, so it follows a park when its date moves. Park date changes here are separate from Disney bookings.
+
+The map previews come from Disney's public guide maps. Each preview opens the full Disney PDF and its legend.
 
 Keep itinerary JSON, personal previews and service account keys outside this public repository. The Firebase web configuration identifies the project. Firestore rules enforce access.

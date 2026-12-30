@@ -6,6 +6,10 @@ let guide;
 let order;
 let section = 'overview';
 let saveSwap;
+let saveProgress;
+let progressReady = false;
+let progress = new Map();
+let pendingProgress = new Map();
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -76,7 +80,10 @@ function parseGuide(payload) {
     data.parks.every(park => ['title', 'hours', 'intro', 'map', 'fallback'].every(key => typeof park[key] === 'string') &&
       /^https:\/\/\S+$/.test(park.map) && /^https:\/\/\S+$/.test(park.printableMap) &&
       Array.isArray(park.route) && park.route.length &&
-      park.route.every(stop => ['time', 'area', 'title', 'detail'].every(key => typeof stop?.[key] === 'string')) &&
+      park.route.every(stop => ['time', 'area', 'title', 'detail'].every(key => typeof stop?.[key] === 'string') &&
+        (!stop.id || /^[a-z0-9-]{1,48}$/.test(stop.id)) &&
+        ['direction', 'warning', 'status'].every(key => stop[key] === undefined || typeof stop[key] === 'string')) &&
+      new Set(park.route.flatMap(stop => stop.id ? [stop.id] : [])).size === park.route.filter(stop => stop.id).length &&
       ['lanes', 'rides', 'food', 'shows'].every(key => validChoices(park[key])) &&
       park.dateNotes && typeof park.dateNotes === 'object') &&
     Array.isArray(data.flights) && data.flights.length === 2 &&
@@ -97,6 +104,60 @@ function pick(id) {
   const heading = byId('content').querySelector('h2');
   heading.tabIndex = -1;
   heading.focus();
+}
+
+function syncProgress() {
+  const checkboxes = byId('content').querySelectorAll('[data-step]');
+  let completed = 0;
+  for (const checkbox of checkboxes) {
+    const key = checkbox.dataset.step;
+    checkbox.checked = pendingProgress.get(key) ?? progress.get(key) ?? false;
+    checkbox.disabled = !progressReady || pendingProgress.has(key);
+    if (checkbox.checked) completed++;
+  }
+  const count = byId('progress-count');
+  if (count) count.textContent = progressReady ? completed + ' of ' + checkboxes.length + ' checked' : 'Loading checklist…';
+}
+
+function itineraryCheckbox(parkId, stop) {
+  const checkbox = node('input');
+  checkbox.type = 'checkbox';
+  const key = parkId + ':' + stop.id;
+  checkbox.id = 'check-' + key;
+  checkbox.dataset.step = key;
+  checkbox.addEventListener('change', async () => {
+    const checked = checkbox.checked;
+    const outstanding = pendingProgress;
+    outstanding.set(key, checked);
+    syncProgress();
+    try {
+      await saveProgress(parkId, stop.id, checked);
+      if (outstanding === pendingProgress) progress.set(key, checked);
+    } catch {
+      if (outstanding === pendingProgress) notice('That item could not be saved. Try checking it again.');
+    } finally {
+      outstanding.delete(key);
+      if (outstanding === pendingProgress) syncProgress();
+    }
+  });
+  return checkbox;
+}
+
+function parkMap(park) {
+  const card = panel('Park map', 'panel park-map');
+  const mapLinks = node('div', '', 'map-links');
+  mapLinks.append(link('Open full map and legend (PDF)', park.printableMap, 'button'),
+    link('Live park information', park.map));
+  const mapPhoto = node('img');
+  const previewMaps = byId('preview-maps');
+  mapPhoto.src = previewMaps ? JSON.parse(previewMaps.textContent)[park.id] : './maps/' + park.id + '.jpg';
+  mapPhoto.alt = 'Disney guide map of ' + park.title;
+  const imageLink = link('View the official map for ' + park.title, park.printableMap, 'park-map-image');
+  imageLink.replaceChildren(mapPhoto);
+  const info = node('div', '', 'map-info');
+  info.append(node('p', 'Tap the map for Disney’s full-size version and numbered legend. For same-day paths, closures and waits, use My Disney Experience.', 'subtle'), mapLinks);
+  card.append(imageLink, info);
+  return card;
 }
 
 function overview() {
@@ -135,11 +196,18 @@ function parkDay(id) {
   lead.append(node('p', formatDay(date), 'date'), node('h2', park.title), node('p', park.intro),
     node('p', index === guide.defaultOrder.indexOf(id) ? park.hours : 'Swapped day · check current hours and entertainment.', 'subtle'));
   if (park.dateNotes[date]) lead.append(node('p', park.dateNotes[date], 'subtle'));
-  root.append(lead);
+  root.append(lead, parkMap(park));
   const grid = node('div', '', 'plan');
-  const route = panel('Suggested route');
+  const route = panel('Itinerary checklist');
+  route.append(node('p', 'Follow the areas in order or move rides around your Lightning Lane windows, waits and breaks.', 'subtle'));
+  if (park.route.some(stop => stop.id)) {
+    const count = node('p', '', 'progress-count');
+    count.id = 'progress-count';
+    count.setAttribute('role', 'status');
+    route.append(count);
+  }
   const map = node('ol', '', 'route-map');
-  map.setAttribute('aria-label', 'Park area route map');
+  map.setAttribute('aria-label', 'Jump to a park area in the itinerary');
   const areas = [...new Set(park.route.map(stop => stop.area))];
   for (const area of areas) {
     const marker = node('li');
@@ -148,16 +216,37 @@ function parkDay(id) {
     marker.append(jump);
     map.append(marker);
   }
-  const mapLinks = node('div', '', 'map-links');
-  mapLinks.append(link('Disney park map (PDF)', park.printableMap, 'button'),
-    link('Live park information', park.map));
-  route.append(map, mapLinks);
+  route.append(map);
   const timeline = node('ol', '', 'timeline');
+  let group;
   park.route.forEach((stop, index) => {
-    const item = node('li');
+    const previous = park.route[index - 1];
+    if (!previous || previous.time !== stop.time || previous.area !== stop.area) {
+      const segment = node('li', '', 'route-segment');
+      segment.append(node('h4', stop.time + ' · ' + stop.area, 'date'));
+      if (stop.direction) segment.append(node('p', stop.direction, 'directions'));
+      group = node('ul', '', 'itinerary-items');
+      segment.append(group);
+      timeline.append(segment);
+    }
+    const item = node('li', '', 'itinerary-item');
     item.id = 'stop-' + index;
-    item.append(node('p', stop.time + ' · ' + stop.area, 'date'), node('h3', stop.title), node('p', stop.detail));
-    timeline.append(item);
+    if (stop.id) {
+      const checkbox = itineraryCheckbox(id, stop);
+      const label = node('label', stop.title, 'check-label');
+      label.htmlFor = checkbox.id;
+      item.append(checkbox, label);
+    } else {
+      item.append(node('h4', stop.title));
+    }
+    if (stop.status) item.append(node('p', stop.status, 'ride-status'));
+    item.append(node('p', stop.detail, 'step-detail'));
+    if (stop.warning) {
+      const warning = node('p', '', 'ride-warning');
+      warning.append(node('strong', 'Motion / roughness warning'), document.createTextNode(' · ' + stop.warning));
+      item.append(warning);
+    }
+    group.append(item);
   });
   route.append(timeline);
   grid.append(route);
@@ -238,6 +327,7 @@ function render() {
   }));
   byId('content').replaceChildren(section === 'overview' ? overview() :
     section === 'prep' ? planning() : parkDay(section));
+  syncProgress();
   byId('guide').hidden = false;
 }
 
@@ -246,6 +336,8 @@ async function start() {
   if (preview) {
     guide = parseGuide(JSON.parse(preview.textContent));
     order = [...guide.defaultOrder];
+    progressReady = true;
+    saveProgress = (park, step, checked) => progress.set(park + ':' + step, checked);
     saveSwap = (left, right) => {
       const first = order.indexOf(left);
       const second = order.indexOf(right);
@@ -272,6 +364,7 @@ async function start() {
   const trip = ['trips', 'disney-2027'];
   const record = store.doc(db, ...trip, 'content', 'guide');
   const schedule = store.doc(db, ...trip, 'content', 'schedule');
+  const progressDocs = store.collection(db, ...trip, 'progress');
   let stopWatching = [];
   let viewerVersion = 0;
 
@@ -300,6 +393,10 @@ async function start() {
     stopWatching.forEach(stop => stop());
     stopWatching = [];
     guide = order = saveSwap = undefined;
+    saveProgress = undefined;
+    progressReady = false;
+    progress = new Map();
+    pendingProgress = new Map();
     section = 'overview';
     byId('content').replaceChildren();
     byId('upload').value = '';
@@ -350,6 +447,8 @@ async function start() {
         [next[first], next[second]] = [next[second], next[first]];
         tx.set(schedule, { order: next });
       });
+      saveProgress = (park, step, checked) =>
+        store.setDoc(store.doc(progressDocs, park + ':' + step), { checked });
       const deny = () => {
         if (version !== viewerVersion) return;
         guide = undefined;
@@ -390,6 +489,18 @@ async function start() {
             render();
           }
         }, deny),
+        store.onSnapshot(progressDocs, { includeMetadataChanges: true }, snapshot => {
+          if (snapshot.metadata.fromCache || version !== viewerVersion) return;
+          progress = new Map(snapshot.docs.map(doc => [doc.id, doc.data().checked === true]));
+          progressReady = true;
+          syncProgress();
+        }, () => {
+          if (version !== viewerVersion) return;
+          progressReady = false;
+          syncProgress();
+          const count = byId('progress-count');
+          if (count) count.textContent = 'Checklist unavailable. Reload to try again.';
+        }),
       ];
     } catch (error) {
       if (version !== viewerVersion) return;

@@ -7,9 +7,12 @@ const createMapElement = (tag, text, className) => {
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
-export function interactiveParkMap(park) {
+export function interactiveParkMap(park, imageSource) {
   const map = createMapElement('div', '', 'interactive-map');
   const controls = createMapElement('div', '', 'map-controls');
+  const filters = createMapElement('div', '', 'map-filters');
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', 'Map pins');
   const selection = createMapElement('div', 'Tap a pin to see its name.', 'map-selection');
   selection.setAttribute('aria-live', 'polite');
   selection.tabIndex = -1;
@@ -17,24 +20,27 @@ export function interactiveParkMap(park) {
   frame.tabIndex = 0;
   frame.setAttribute('role', 'group');
   frame.setAttribute('aria-label', park.title + ' map. Arrow keys pan. Plus and minus zoom.');
-  const canvas = createMapElement('canvas');
-  canvas.setAttribute('aria-hidden', 'true');
+  const artwork = createMapElement('img', '', 'map-artwork');
+  artwork.alt = 'Disney’s illustrated guide map of ' + park.title;
+  artwork.draggable = false;
   const markers = createMapElement('div', '', 'map-markers');
-  frame.append(canvas, markers);
-  map.append(controls, selection, frame);
+  frame.append(artwork, markers);
+  map.append(controls, filters, selection, frame);
 
-  const stops = park.route.filter(stop => stop.point);
-  const byStop = new Map(stops.map(stop => [stop.id, stop]));
+  const itinerary = park.route.filter(stop => stop.point);
+  const dining = park.food.flatMap(food => food.pin ? [{ ...food.pin, menuUrl: food.url }] : []);
+  const byStop = new Map([...itinerary, ...dining].map(stop => [stop.id, stop]));
   const activePointers = new Map();
   const markerButtons = new Map();
-  const ctx = canvas.getContext('2d');
   let zoom = 1;
   let center = [50, 50];
   let selected;
   let width = 0;
   let height = 0;
-  let scale = 1;
+  let scale = [1, 1];
   let gesture;
+  let mode = 'itinerary';
+  let ready = false;
 
   function control(label, accessibleName, handler) {
     const button = createMapElement('button', label);
@@ -54,52 +60,37 @@ export function interactiveParkMap(park) {
   });
   controls.append(createMapElement('p', 'Drag to pan · Pinch or use + / − to zoom', 'subtle'));
 
+  function filter(label, value) {
+    const button = createMapElement('button', label);
+    button.type = 'button';
+    button.onclick = () => {
+      mode = value;
+      selected = undefined;
+      selection.textContent = mode === 'food' ? 'Tap a restaurant pin to see its menu.' : 'Tap a pin to see its name.';
+      changeZoom(1);
+    };
+    filters.append(button);
+    return button;
+  }
+
+  const itineraryFilter = filter('Itinerary', 'itinerary');
+  const foodFilter = filter('Quick service', 'food');
+  foodFilter.hidden = dining.length === 0;
+
   function project([x, y]) {
-    return [width / 2 + (x - center[0]) * scale, height / 2 + (y - center[1]) * scale];
+    return [width / 2 + (x - center[0]) * scale[0], height / 2 + (y - center[1]) * scale[1]];
+  }
+
+  function scaleFor(level) {
+    const fit = Math.min((width - 8) / artwork.naturalWidth, (height - 8) / artwork.naturalHeight) * level / 100;
+    return [artwork.naturalWidth * fit, artwork.naturalHeight * fit];
   }
 
   function drawBase() {
-    if (!ctx) return;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-    if (canvas.width !== Math.round(width * pixelRatio) || canvas.height !== Math.round(height * pixelRatio)) {
-      canvas.width = Math.round(width * pixelRatio);
-      canvas.height = Math.round(height * pixelRatio);
-    }
-    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = '#eef2e7';
-    ctx.fillRect(0, 0, width, height);
-    function ellipse(x, y, rx, ry, fill) {
-      ctx.beginPath();
-      ctx.ellipse(...project([x, y]), rx * scale, ry * scale, 0, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
-      ctx.fill();
-    }
-    const fills = ['#d9e8d4', '#f4e9d1', '#dce9e5', '#e5e0eb'];
-    park.diagram.areas.forEach(([, x, y, rx, ry], index) => ellipse(x, y, rx, ry, fills[index % fills.length]));
-    for (const [x, y, rx, ry] of park.diagram.water) ellipse(x, y, rx, ry, '#c6e1e2');
-    ctx.lineCap = ctx.lineJoin = 'round';
-    for (const path of park.diagram.paths) {
-      ctx.beginPath();
-      path.forEach((point, index) => index ? ctx.lineTo(...project(point)) : ctx.moveTo(...project(point)));
-      ctx.lineWidth = Math.min(13, 3 + scale);
-      ctx.strokeStyle = '#d3c5aa';
-      ctx.stroke();
-      ctx.lineWidth -= 1.7;
-      ctx.strokeStyle = '#fffdf6';
-      ctx.stroke();
-    }
-    ctx.font = '600 12px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const [title, x, y] of park.diagram.areas) {
-      const [left, top] = project([x, y]);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#f6f8ef';
-      ctx.strokeText(title, left, top);
-      ctx.fillStyle = '#2b4d43';
-      ctx.fillText(title, left, top);
-    }
+    const [left, top] = project([0, 0]);
+    artwork.style.width = 100 * scale[0] + 'px';
+    artwork.style.height = 100 * scale[1] + 'px';
+    artwork.style.transform = 'translate(' + left + 'px,' + top + 'px)';
   }
 
   function setSelection(group) {
@@ -124,7 +115,8 @@ export function interactiveParkMap(park) {
   function drawPins() {
     const clusters = [];
     // Keep the selected pin visible even when other stops share its location.
-    const ordered = selected ? [selected, ...stops.filter(stop => stop !== selected)] : stops;
+    const shown = mode === 'food' ? dining : itinerary;
+    const ordered = selected ? [selected, ...shown.filter(stop => stop !== selected)] : shown;
     for (const stop of ordered) {
       const [x, y] = project(stop.point);
       if (x < 10 || y < 10 || x > width - 10 || y > height - 10) continue;
@@ -146,6 +138,7 @@ export function interactiveParkMap(park) {
       button.style.left = group.x + 'px';
       button.style.top = group.y + 'px';
       button.classList.toggle('selected', first === selected);
+      button.classList.toggle('food-pin', mode === 'food');
       button.setAttribute('aria-label', group.stops.length === 1 ? first.title : group.stops.length + ' stops near ' + first.title);
       button.textContent = group.stops.length > 1 ? String(group.stops.length) : '';
       button.onclick = () => setSelection(group.stops);
@@ -159,23 +152,26 @@ export function interactiveParkMap(park) {
   }
 
   function draw() {
-    if (!width || !height) return;
-    scale = (Math.min(width, height) - 30) * zoom / 100;
+    itineraryFilter.setAttribute('aria-pressed', String(mode === 'itinerary'));
+    foodFilter.setAttribute('aria-pressed', String(mode === 'food'));
     map.dataset.zoom = String(zoom);
     minus.disabled = zoom <= 1;
     plus.disabled = zoom >= 4;
-    drawBase();
-    drawPins();
+    if (ready && width && height) {
+      scale = scaleFor(zoom);
+      drawBase();
+      drawPins();
+    }
   }
 
   function changeZoom(target, anchor, currentPoint) {
     const next = clamp(target, 1, 4);
     if (next === 1) center = [50, 50];
     else if (anchor && currentPoint) {
-      const nextScale = (Math.min(width, height) - 30) * next / 100;
+      const [nextX, nextY] = scaleFor(next);
       center = [
-        clamp(anchor[0] - (currentPoint[0] - width / 2) / nextScale, 0, 100),
-        clamp(anchor[1] - (currentPoint[1] - height / 2) / nextScale, 0, 100),
+        clamp(anchor[0] - (currentPoint[0] - width / 2) / nextX, 0, 100),
+        clamp(anchor[1] - (currentPoint[1] - height / 2) / nextY, 0, 100),
       ];
     }
     zoom = next;
@@ -186,10 +182,22 @@ export function interactiveParkMap(park) {
     const stop = byStop.get(id);
     if (!stop) return;
     selected = stop;
+    mode = stop.id.startsWith('food-') ? 'food' : 'itinerary';
     selection.replaceChildren(createMapElement('strong', stop.title));
-    const back = createMapElement('a', 'Go to itinerary step');
-    back.href = '#step-' + stop.id;
-    selection.append(createMapElement('span', stop.point[2] || stop.area, 'subtle'), back);
+    selection.append(createMapElement('span', stop.point[2] || stop.area, 'subtle'));
+    if (mode === 'food') {
+      if (stop.menuUrl) {
+        const menu = createMapElement('a', 'View menu');
+        menu.href = stop.menuUrl;
+        menu.target = '_blank';
+        menu.rel = 'noopener noreferrer';
+        selection.append(menu);
+      }
+    } else {
+      const back = createMapElement('a', 'Go to itinerary step');
+      back.href = '#step-' + stop.id;
+      selection.append(back);
+    }
     if (zoomToStop) {
       center = stop.point.slice(0, 2);
       changeZoom(Math.max(zoom, 2.1));
@@ -213,8 +221,8 @@ export function interactiveParkMap(park) {
     }
     const { midpoint, spread } = distances([...activePointers.values()]);
     gesture = { spread, zoom, anchor: [
-      center[0] + (midpoint[0] - width / 2) / scale,
-      center[1] + (midpoint[1] - height / 2) / scale,
+      center[0] + (midpoint[0] - width / 2) / scale[0],
+      center[1] + (midpoint[1] - height / 2) / scale[1],
     ] };
   }
 
@@ -224,7 +232,7 @@ export function interactiveParkMap(park) {
   }
 
   frame.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || activePointers.size === 2) return;
+    if (!ready || event.button !== 0 || activePointers.size === 2) return;
     activePointers.set(event.pointerId, relative(event));
     if (activePointers.size === 2) {
       for (const pointer of activePointers.keys()) frame.setPointerCapture(pointer);
@@ -267,5 +275,14 @@ export function interactiveParkMap(park) {
     draw();
   });
   observer.observe(frame);
+  artwork.addEventListener('load', () => {
+    ready = true;
+    draw();
+  });
+  artwork.addEventListener('error', () => {
+    selection.textContent = 'The map image could not load. Open the Disney PDF below.';
+  });
+  artwork.src = imageSource;
+  draw();
   return { element: map, reveal, destroy: () => observer.disconnect() };
 }

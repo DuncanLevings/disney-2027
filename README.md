@@ -10,6 +10,6 @@ After Google sign-in, the trip administrator can find each traveller’s Firebas
 
 On the site, sign in as an editor and upload the private guide JSON under **Update the trip guide**. Both travellers will see the published guide, park date swaps and shared itinerary checkmarks. Progress is stored by park and stop ID, so it follows a park when its date moves. Park date changes here are separate from Disney bookings.
 
-Each park has a simplified interactive map. Itinerary links select and zoom to the corresponding pin. Disney's full guide map and legend are also available. The itinerary includes separate directions from and back to Coronado Springs.
+Each park has an interactive map that uses artwork from Disney's guide map. Itinerary and dining links select and zoom to the corresponding pin. Off-site dining locations open in Google Maps. Disney's full guide map and legend are also available. The itinerary includes separate directions from and back to Coronado Springs.
 
 Keep itinerary JSON, personal previews and service account keys outside this public repository. The Firebase web configuration identifies the project. Firestore rules enforce access.

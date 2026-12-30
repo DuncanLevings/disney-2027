@@ -87,7 +87,7 @@ function choices(items, foodMap) {
 
 function textWithKeywords(value, className) {
   const paragraph = node('p', '', className);
-  const parts = value.split(/(\b(?:Group [12] Multi Pass|My Disney Experience|Lightning Lane|Multi Pass|Single Pass|Early Entry|standby|Gran Destino Tower(?: \/ El Centro)?|Disney Resort Buses|Coronado Springs Resort|Typhoon Lagoon shuttle)\b)/gi);
+  const parts = value.split(/(\b(?:Fri, Jan 29 at 7:00 AM ET|Group [12] Multi Pass|My Disney Experience|Lightning Lane Single Pass|Lightning Lane|Multi Pass|Single Pass|Early Entry|standby|Gran Destino Tower(?: \/ El Centro)?|Disney Resort Buses|Coronado Springs Resort|Typhoon Lagoon shuttle)\b)/gi);
   parts.forEach((part, index) => paragraph.append(index % 2 ? node('strong', part) : document.createTextNode(part)));
   return paragraph;
 }
@@ -106,12 +106,15 @@ function validChoices(items) {
 const validLinks = links => Array.isArray(links) && links.every(item =>
   Array.isArray(item) && typeof item[0] === 'string' && /^https:\/\/\S+$/.test(item[1]));
 
+const validBooking = booking => booking === undefined || booking && typeof booking === 'object' &&
+  ['advance', 'dayOf'].every(key => booking[key] === undefined || typeof booking[key] === 'string');
+
 function validRoute(stops) {
   return Array.isArray(stops) && stops.length &&
     stops.every(stop => ['time', 'area', 'title', 'detail'].every(key => typeof stop?.[key] === 'string') &&
       (stop.id === undefined || typeof stop.id === 'string' && /^[a-z0-9-]{1,48}$/.test(stop.id)) &&
       ['direction', 'warning', 'status'].every(key => stop[key] === undefined || typeof stop[key] === 'string') &&
-      (stop.links === undefined || validLinks(stop.links))) &&
+      (stop.links === undefined || validLinks(stop.links)) && validBooking(stop.booking)) &&
     new Set(stops.flatMap(stop => stop.id ? [stop.id] : [])).size === stops.filter(stop => stop.id).length;
 }
 
@@ -352,6 +355,17 @@ function itineraryPanel({ id, route: stops }, description) {
     item.append(heading);
     if (stop.status) item.append(node('p', stop.status, 'ride-status'));
     item.append(textWithKeywords(stop.detail, 'step-detail'));
+    if (stop.booking) {
+      const booking = node('section', '', 'step-booking');
+      booking.setAttribute('aria-label', 'Booking information');
+      for (const [label, instruction] of [['Book ahead', stop.booking.advance], ['On your park day', stop.booking.dayOf]]) {
+        if (!instruction) continue;
+        const line = textWithKeywords(instruction);
+        line.prepend(node('strong', label), document.createTextNode(' · '));
+        booking.append(line);
+      }
+      item.append(booking);
+    }
     if (stop.warning) {
       const warning = node('p', '', 'ride-warning');
       warning.append(node('strong', 'Motion warning'), document.createTextNode(' · ' + stop.warning));

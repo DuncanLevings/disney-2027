@@ -1,3 +1,5 @@
+import { interactiveParkMap } from './park-map.js';
+
 const byId = id => document.getElementById(id);
 const parkIds = ['studios', 'castle', 'water', 'animals', 'epcot'];
 const dayFormat = new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -10,6 +12,7 @@ let saveProgress;
 let progressReady = false;
 let progress = new Map();
 let pendingProgress = new Map();
+let parkMapController;
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -57,6 +60,13 @@ function choices(items) {
   return list;
 }
 
+function textWithKeywords(value, className) {
+  const paragraph = node('p', '', className);
+  const parts = value.split(/(\b(?:Group [12] Multi Pass|My Disney Experience|Lightning Lane|Multi Pass|Single Pass|Early Entry|standby|Gran Destino Tower(?: \/ El Centro)?|Disney Resort Buses|Coronado Springs Resort|Typhoon Lagoon shuttle)\b)/gi);
+  parts.forEach((part, index) => paragraph.append(index % 2 ? node('strong', part) : document.createTextNode(part)));
+  return paragraph;
+}
+
 function validOrder(value) {
   return Array.isArray(value) && value.length === parkIds.length &&
     new Set(value).size === parkIds.length && parkIds.every(id => value.includes(id));
@@ -65,6 +75,27 @@ function validOrder(value) {
 function validChoices(items) {
   return Array.isArray(items) && items.every(item => typeof item?.title === 'string' &&
     typeof item.detail === 'string' && (!item.url || /^https:\/\/\S+$/.test(item.url)));
+}
+
+const validPoint = value => Array.isArray(value) && value.length >= 2 &&
+  value.slice(0, 2).every(coordinate => Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 100);
+
+function validParkMap(park) {
+  if (!park.diagram) return true;
+  const { areas, water, paths } = park.diagram;
+  const ellipse = value => Array.isArray(value) && value.length === 4 &&
+    value.every(number => Number.isFinite(number) && number >= 0 && number <= 100);
+  return Array.isArray(areas) && areas.every(area => Array.isArray(area) &&
+    typeof area[0] === 'string' && ellipse(area.slice(1))) &&
+    Array.isArray(water) && water.every(ellipse) &&
+    Array.isArray(paths) && paths.every(path => Array.isArray(path) && path.every(validPoint)) &&
+    park.route.every(stop => typeof stop.id === 'string' && validPoint(stop.point));
+}
+
+function validTransport(transport) {
+  return transport === undefined || transport && ['outbound', 'inbound'].every(key =>
+    Array.isArray(transport[key]) && transport[key].length && transport[key].every(step => typeof step === 'string')) &&
+    (transport.extra === undefined || typeof transport.extra === 'string');
 }
 
 function parseGuide(payload) {
@@ -81,9 +112,10 @@ function parseGuide(payload) {
       /^https:\/\/\S+$/.test(park.map) && /^https:\/\/\S+$/.test(park.printableMap) &&
       Array.isArray(park.route) && park.route.length &&
       park.route.every(stop => ['time', 'area', 'title', 'detail'].every(key => typeof stop?.[key] === 'string') &&
-        (!stop.id || /^[a-z0-9-]{1,48}$/.test(stop.id)) &&
+        (stop.id === undefined || typeof stop.id === 'string' && /^[a-z0-9-]{1,48}$/.test(stop.id)) &&
         ['direction', 'warning', 'status'].every(key => stop[key] === undefined || typeof stop[key] === 'string')) &&
       new Set(park.route.flatMap(stop => stop.id ? [stop.id] : [])).size === park.route.filter(stop => stop.id).length &&
+      validParkMap(park) && validTransport(park.transport) &&
       ['lanes', 'rides', 'food', 'shows'].every(key => validChoices(park[key])) &&
       park.dateNotes && typeof park.dateNotes === 'object') &&
     Array.isArray(data.flights) && data.flights.length === 2 &&
@@ -145,18 +177,48 @@ function itineraryCheckbox(parkId, stop) {
 
 function parkMap(park) {
   const card = panel('Park map', 'panel park-map');
-  const mapLinks = node('div', '', 'map-links');
-  mapLinks.append(link('Open full map and legend (PDF)', park.printableMap, 'button'),
-    link('Live park information', park.map));
+  card.id = 'park-map';
+  if (park.diagram) {
+    parkMapController = interactiveParkMap(park);
+    card.append(parkMapController.element,
+      node('p', 'Simplified layout. Check Disney’s map for live paths, closures and wait times.', 'map-caption subtle'));
+  }
+  const official = node('details', '', 'official-map');
+  official.append(node('summary', 'Official Disney map and legend'));
   const mapPhoto = node('img');
+  mapPhoto.loading = 'lazy';
   const previewMaps = byId('preview-maps');
   mapPhoto.src = previewMaps ? JSON.parse(previewMaps.textContent)[park.id] : './maps/' + park.id + '.jpg';
   mapPhoto.alt = 'Disney guide map of ' + park.title;
   const imageLink = link('View the official map for ' + park.title, park.printableMap, 'park-map-image');
   imageLink.replaceChildren(mapPhoto);
-  const info = node('div', '', 'map-info');
-  info.append(node('p', 'Tap the map for Disney’s full-size version and numbered legend. For same-day paths, closures and waits, use My Disney Experience.', 'subtle'), mapLinks);
-  card.append(imageLink, info);
+  const mapLinks = node('div', '', 'map-links');
+  mapLinks.append(link('Open PDF with map legend', park.printableMap), link('Live park information', park.map));
+  official.append(imageLink, mapLinks);
+  official.open = !park.diagram;
+  card.append(official);
+  return card;
+}
+
+function hotelDirections(transport) {
+  const card = panel('Hotel transportation', 'panel hotel-transport');
+  card.id = 'hotel-directions';
+  const grid = node('div', '', 'transport-grid');
+  for (const [title, instructions] of [['Hotel → park', transport.outbound], ['Park → hotel', transport.inbound]]) {
+    const leg = node('section', '', 'transport-leg');
+    leg.append(node('h4', title));
+    const list = node('ol');
+    for (const instruction of instructions) {
+      const item = node('li');
+      item.append(textWithKeywords(instruction));
+      list.append(item);
+    }
+    leg.append(list);
+    grid.append(leg);
+  }
+  card.append(grid);
+  if (transport.extra) card.append(textWithKeywords(transport.extra, 'transport-extra'));
+  card.append(link('Disney bus information', 'https://disneyworld.disney.go.com/guest-services/bus-transportation/', 'transport-source'));
   return card;
 }
 
@@ -180,6 +242,7 @@ function overview() {
   for (const flight of guide.flights) {
     const entry = node('li');
     entry.append(node('strong', flight.title), node('p', flight.date + ' · ' + flight.times, 'date'), node('p', flight.detail));
+    if (flight.transfer) entry.append(textWithKeywords(flight.transfer, 'transport-extra'));
     flights.append(entry);
   }
   travel.append(flights);
@@ -197,6 +260,7 @@ function parkDay(id) {
     node('p', index === guide.defaultOrder.indexOf(id) ? park.hours : 'Swapped day · check current hours and entertainment.', 'subtle'));
   if (park.dateNotes[date]) lead.append(node('p', park.dateNotes[date], 'subtle'));
   root.append(lead, parkMap(park));
+  if (park.transport) root.append(hotelDirections(park.transport));
   const grid = node('div', '', 'plan');
   const route = panel('Itinerary checklist');
   route.append(node('p', 'Follow the areas in order or move rides around your Lightning Lane windows, waits and breaks.', 'subtle'));
@@ -212,7 +276,8 @@ function parkDay(id) {
   for (const area of areas) {
     const marker = node('li');
     const jump = node('a', area);
-    jump.href = '#stop-' + park.route.findIndex(stop => stop.area === area);
+    const index = park.route.findIndex(stop => stop.area === area);
+    jump.href = '#area-' + index;
     marker.append(jump);
     map.append(marker);
   }
@@ -223,35 +288,61 @@ function parkDay(id) {
     const previous = park.route[index - 1];
     if (!previous || previous.time !== stop.time || previous.area !== stop.area) {
       const segment = node('li', '', 'route-segment');
-      segment.append(node('h4', stop.time + ' · ' + stop.area, 'date'));
-      if (stop.direction) segment.append(node('p', stop.direction, 'directions'));
+      segment.id = 'area-' + index;
+      const heading = node('div', '', 'segment-heading');
+      heading.append(node('p', stop.time, 'time-label'), node('h4', stop.area));
+      segment.append(heading);
+      if (stop.direction) {
+        const way = node('div', '', 'directions');
+        way.append(node('strong', 'Where to go'), textWithKeywords(stop.direction));
+        segment.append(way);
+      }
       group = node('ul', '', 'itinerary-items');
       segment.append(group);
       timeline.append(segment);
     }
     const item = node('li', '', 'itinerary-item');
-    item.id = 'stop-' + index;
+    item.id = stop.id ? 'step-' + stop.id : 'stop-' + index;
+    const heading = node('div', '', 'step-heading');
     if (stop.id) {
       const checkbox = itineraryCheckbox(id, stop);
       const label = node('label', stop.title, 'check-label');
       label.htmlFor = checkbox.id;
-      item.append(checkbox, label);
+      heading.append(checkbox, label);
     } else {
-      item.append(node('h4', stop.title));
+      heading.append(node('h4', stop.title));
     }
+    item.append(heading);
     if (stop.status) item.append(node('p', stop.status, 'ride-status'));
-    item.append(node('p', stop.detail, 'step-detail'));
+    item.append(textWithKeywords(stop.detail, 'step-detail'));
     if (stop.warning) {
       const warning = node('p', '', 'ride-warning');
-      warning.append(node('strong', 'Motion / roughness warning'), document.createTextNode(' · ' + stop.warning));
+      warning.append(node('strong', 'Motion warning'), document.createTextNode(' · ' + stop.warning));
       item.append(warning);
+    }
+    if (stop.point && parkMapController) {
+      const controller = parkMapController;
+      const mapJump = node('a', 'Show on map', 'step-map-link');
+      mapJump.href = '#park-map';
+      mapJump.setAttribute('aria-label', 'Show ' + stop.title + ' on map');
+      mapJump.onclick = event => {
+        event.preventDefault();
+        controller.reveal(stop.id);
+        byId('park-map').scrollIntoView({ block: 'start' });
+      };
+      item.append(mapJump);
     }
     group.append(item);
   });
   route.append(timeline);
+  if (park.transport) {
+    const returnLink = node('a', 'Back to hotel directions', 'transport-source');
+    returnLink.href = '#hotel-directions';
+    route.append(returnLink);
+  }
   grid.append(route);
   const side = node('div', '', 'sidebar');
-  for (const [label, items] of [['Lightning Lane', park.lanes], ['Ride motion', park.rides], ['Vegetarian quick service', park.food], ['Shows and entertainment', park.shows]]) {
+  for (const [label, items] of [['Lightning Lane', park.lanes], ['Vegetarian quick service', park.food], ['Shows and entertainment', park.shows]]) {
     const card = panel(label);
     card.append(choices(items));
     side.append(card);
@@ -318,6 +409,9 @@ function planning() {
 
 function render() {
   if (!guide) return;
+  parkMapController?.destroy();
+  parkMapController = undefined;
+  document.body.classList.toggle('detail-view', section !== 'overview');
   byId('hero-detail').textContent = guide.dates + ' · Coronado Springs';
   const buttons = [['overview', 'Overview'], ...order.map(id => [id, parkById(id).title]), ['prep', 'Trip prep']];
   byId('nav').replaceChildren(...buttons.map(([id, title]) => {
@@ -329,6 +423,13 @@ function render() {
     section === 'prep' ? planning() : parkDay(section));
   syncProgress();
   byId('guide').hidden = false;
+  const nav = byId('nav');
+  const active = nav.querySelector('[aria-current]');
+  const navBox = nav.getBoundingClientRect();
+  const activeBox = active.getBoundingClientRect();
+  if (activeBox.right > navBox.right || activeBox.left < navBox.left) {
+    nav.scrollLeft += activeBox.left - navBox.left - (navBox.width - activeBox.width) / 2;
+  }
 }
 
 async function start() {
@@ -393,6 +494,9 @@ async function start() {
     stopWatching.forEach(stop => stop());
     stopWatching = [];
     guide = order = saveSwap = undefined;
+    parkMapController?.destroy();
+    parkMapController = undefined;
+    document.body.classList.remove('detail-view');
     saveProgress = undefined;
     progressReady = false;
     progress = new Map();
@@ -451,6 +555,9 @@ async function start() {
         store.setDoc(store.doc(progressDocs, park + ':' + step), { checked });
       const deny = () => {
         if (version !== viewerVersion) return;
+        parkMapController?.destroy();
+        parkMapController = undefined;
+        document.body.classList.remove('detail-view');
         guide = undefined;
         byId('guide').hidden = byId('editor').hidden = true;
         byId('content').replaceChildren();

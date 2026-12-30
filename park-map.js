@@ -120,7 +120,7 @@ export function interactiveParkMap(park, imageSource) {
     for (const stop of ordered) {
       const [x, y] = project(stop.point);
       if (x < 10 || y < 10 || x > width - 10 || y > height - 10) continue;
-      const close = clusters.find(pin => Math.hypot(pin.x - x, pin.y - y) < 36);
+      const close = clusters.find(pin => Math.hypot(pin.x - x, pin.y - y) < 42);
       if (close) close.stops.push(stop);
       else clusters.push({ x, y, stops: [stop] });
     }

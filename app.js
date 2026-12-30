@@ -1,4 +1,4 @@
-import { interactiveParkMap } from './park-map.js?v=3';
+import { interactiveParkMap } from './park-map.js?v=pin-contrast';
 
 const byId = id => document.getElementById(id);
 const parkIds = ['studios', 'castle', 'water', 'animals', 'epcot'];

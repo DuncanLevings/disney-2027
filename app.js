@@ -2,6 +2,7 @@ import { interactiveParkMap } from './park-map.js?v=3';
 
 const byId = id => document.getElementById(id);
 const parkIds = ['studios', 'castle', 'water', 'animals', 'epcot'];
+const travelIds = ['arrival', 'departure'];
 const dayFormat = new Intl.DateTimeFormat('en-CA', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const formatDay = date => dayFormat.format(new Date(date));
 let guide;
@@ -75,8 +76,9 @@ function choices(items, foodMap) {
         actions.append(link('Open in Google Maps', item.mapUrl));
       }
       if (actions.childElementCount) entry.append(actions);
-    } else if (item.url) {
-      entry.append(link('Official details', item.url, 'ref'));
+    } else {
+      if (item.url) entry.append(link('Official details', item.url, 'ref'));
+      if (item.mapUrl) entry.append(link('Open in Google Maps', item.mapUrl, 'ref offsite-map'));
     }
     list.append(entry);
   }
@@ -97,7 +99,20 @@ function validOrder(value) {
 
 function validChoices(items) {
   return Array.isArray(items) && items.every(item => typeof item?.title === 'string' &&
-    typeof item.detail === 'string' && (!item.url || /^https:\/\/\S+$/.test(item.url)));
+    typeof item.detail === 'string' && (!item.url || /^https:\/\/\S+$/.test(item.url)) &&
+    (!item.mapUrl || /^https:\/\/www\.google\.com\/maps\//.test(item.mapUrl)));
+}
+
+const validLinks = links => Array.isArray(links) && links.every(item =>
+  Array.isArray(item) && typeof item[0] === 'string' && /^https:\/\/\S+$/.test(item[1]));
+
+function validRoute(stops) {
+  return Array.isArray(stops) && stops.length &&
+    stops.every(stop => ['time', 'area', 'title', 'detail'].every(key => typeof stop?.[key] === 'string') &&
+      (stop.id === undefined || typeof stop.id === 'string' && /^[a-z0-9-]{1,48}$/.test(stop.id)) &&
+      ['direction', 'warning', 'status'].every(key => stop[key] === undefined || typeof stop[key] === 'string') &&
+      (stop.links === undefined || validLinks(stop.links))) &&
+    new Set(stops.flatMap(stop => stop.id ? [stop.id] : [])).size === stops.filter(stop => stop.id).length;
 }
 
 const validPoint = value => Array.isArray(value) && value.length >= 2 &&
@@ -129,18 +144,18 @@ function parseGuide(payload) {
     Array.isArray(data.parks) && validOrder(data.parks.map(park => park?.id)) &&
     data.parks.every(park => ['title', 'hours', 'intro', 'map', 'fallback'].every(key => typeof park[key] === 'string') &&
       /^https:\/\/\S+$/.test(park.map) && /^https:\/\/\S+$/.test(park.printableMap) &&
-      Array.isArray(park.route) && park.route.length &&
-      park.route.every(stop => ['time', 'area', 'title', 'detail'].every(key => typeof stop?.[key] === 'string') &&
-        (stop.id === undefined || typeof stop.id === 'string' && /^[a-z0-9-]{1,48}$/.test(stop.id)) &&
-        ['direction', 'warning', 'status'].every(key => stop[key] === undefined || typeof stop[key] === 'string')) &&
-      new Set(park.route.flatMap(stop => stop.id ? [stop.id] : [])).size === park.route.filter(stop => stop.id).length &&
+      validRoute(park.route) &&
       ['lanes', 'rides', 'food', 'shows'].every(key => validChoices(park[key])) &&
       validParkMap(park) && validTransport(park.transport) &&
       park.dateNotes && typeof park.dateNotes === 'object') &&
     Array.isArray(data.flights) && data.flights.length === 2 &&
     data.flights.every(flight => ['date', 'title', 'times', 'detail'].every(key => typeof flight?.[key] === 'string')) &&
-    validChoices(data.checklist) && validChoices(data.extras) && Array.isArray(data.links) &&
-    data.links.every(item => Array.isArray(item) && typeof item[0] === 'string' && /^https:\/\/\S+$/.test(item[1]));
+    validChoices(data.checklist) && validChoices(data.extras) && validLinks(data.links) &&
+    (data.travelDays === undefined ||
+      Array.isArray(data.travelDays) && data.travelDays.length === travelIds.length &&
+      data.travelDays.every((day, index) => day?.id === travelIds[index] &&
+        ['label', 'date', 'title', 'flight', 'intro'].every(key => typeof day[key] === 'string') &&
+        validRoute(day.route) && day.route.every(stop => stop.id) && validChoices(day.side)));
   if (!good) throw new Error('The guide is missing required trip or park information.');
   return data;
 }
@@ -245,6 +260,13 @@ function overview() {
   lead.append(node('h2', 'Your week at Disney'), node('p', guide.notice, 'subtle'));
   overview.append(lead);
   const tiles = node('div', '', 'tiles');
+  const travelTile = day => {
+    const card = node('article', '', 'tile travel-tile');
+    card.append(node('div', day.date, 'date'), node('h3', day.label), node('p', day.flight),
+      action('Open ' + day.label.toLowerCase() + ' day', () => pick(day.id)));
+    return card;
+  };
+  if (guide.travelDays) tiles.append(travelTile(guide.travelDays[0]));
   order.forEach((id, index) => {
     const park = parkById(id);
     const card = node('article', '', 'tile ' + id);
@@ -252,48 +274,41 @@ function overview() {
       node('p', park.intro), action('Open park day', () => pick(id)));
     tiles.append(card);
   });
+  if (guide.travelDays) tiles.append(travelTile(guide.travelDays[1]));
   overview.append(tiles);
   const travel = node('section', '', 'panel');
-  travel.append(node('h3', 'Flights and resort'), node('p', guide.resort), node('p', guide.resortDetail, 'subtle'));
-  const flights = node('ul', '', 'choices');
-  for (const flight of guide.flights) {
-    const entry = node('li');
-    entry.append(node('strong', flight.title), node('p', flight.date + ' · ' + flight.times, 'date'), node('p', flight.detail));
-    if (flight.transfer) entry.append(textWithKeywords(flight.transfer, 'transport-extra'));
-    flights.append(entry);
+  travel.append(node('h3', guide.travelDays ? 'Your resort' : 'Flights and resort'),
+    node('p', guide.resort), node('p', guide.resortDetail, 'subtle'));
+  if (!guide.travelDays) {
+    const flights = node('ul', '', 'choices');
+    for (const flight of guide.flights) {
+      const entry = node('li');
+      entry.append(node('strong', flight.title), node('p', flight.date + ' · ' + flight.times, 'date'), node('p', flight.detail));
+      if (flight.transfer) entry.append(textWithKeywords(flight.transfer, 'transport-extra'));
+      flights.append(entry);
+    }
+    travel.append(flights);
   }
-  travel.append(flights);
   overview.append(travel);
   return overview;
 }
 
-function parkDay(id) {
-  const park = parkById(id);
-  const index = order.indexOf(id);
-  const date = guide.datesOfParks[index];
-  const root = node('div');
-  const lead = node('div', '', 'lead');
-  lead.append(node('p', formatDay(date), 'date'), node('h2', park.title), node('p', park.intro),
-    node('p', index === guide.defaultOrder.indexOf(id) ? park.hours : 'Swapped day · check current hours and entertainment.', 'subtle'));
-  if (park.dateNotes[date]) lead.append(node('p', park.dateNotes[date], 'subtle'));
-  root.append(lead, parkMap(park));
-  if (park.transport) root.append(hotelDirections(park.transport));
-  const grid = node('div', '', 'plan');
+function itineraryPanel({ id, route: stops }, description) {
   const route = panel('Itinerary checklist');
-  route.append(node('p', 'Follow the areas in order or move rides around your Lightning Lane windows, waits and breaks.', 'subtle'));
-  if (park.route.some(stop => stop.id)) {
+  route.append(node('p', description, 'subtle'));
+  if (stops.some(stop => stop.id)) {
     const count = node('p', '', 'progress-count');
     count.id = 'progress-count';
     count.setAttribute('role', 'status');
     route.append(count);
   }
   const map = node('ol', '', 'route-map');
-  map.setAttribute('aria-label', 'Jump to a park area in the itinerary');
-  const areas = [...new Set(park.route.map(stop => stop.area))];
+  map.setAttribute('aria-label', 'Jump to an itinerary area');
+  const areas = [...new Set(stops.map(stop => stop.area))];
   for (const area of areas) {
     const marker = node('li');
     const jump = node('a', area);
-    const index = park.route.findIndex(stop => stop.area === area);
+    const index = stops.findIndex(stop => stop.area === area);
     jump.href = '#area-' + index;
     marker.append(jump);
     map.append(marker);
@@ -301,8 +316,8 @@ function parkDay(id) {
   route.append(map);
   const timeline = node('ol', '', 'timeline');
   let group;
-  park.route.forEach((stop, index) => {
-    const previous = park.route[index - 1];
+  stops.forEach((stop, index) => {
+    const previous = stops[index - 1];
     if (!previous || previous.time !== stop.time || previous.area !== stop.area) {
       const segment = node('li', '', 'route-segment');
       segment.id = 'area-' + index;
@@ -340,9 +355,44 @@ function parkDay(id) {
     if (stop.point && parkMapController) {
       item.append(showOnParkMap(parkMapController, stop.id, stop.title));
     }
+    if (stop.links?.length) {
+      const links = node('div', '', 'food-actions');
+      for (const [title, url] of stop.links) links.append(link(title, url));
+      item.append(links);
+    }
     group.append(item);
   });
   route.append(timeline);
+  return route;
+}
+
+function travelDay(day) {
+  const root = node('div');
+  const lead = node('div', '', 'lead');
+  lead.append(node('p', day.date, 'date'), node('h2', day.title),
+    node('p', day.flight, 'travel-flight'), node('p', day.intro));
+  const grid = node('div', '', 'plan');
+  const route = itineraryPanel(day, 'Times are Eastern. Flight times come from your booking details. Other times are planning estimates.');
+  const side = panel(day.id === 'arrival' ? 'Where to spend the first evening' : 'Before leaving the hotel');
+  side.append(choices(day.side));
+  grid.append(route, side);
+  root.append(lead, grid);
+  return root;
+}
+
+function parkDay(id) {
+  const park = parkById(id);
+  const index = order.indexOf(id);
+  const date = guide.datesOfParks[index];
+  const root = node('div');
+  const lead = node('div', '', 'lead');
+  lead.append(node('p', formatDay(date), 'date'), node('h2', park.title), node('p', park.intro),
+    node('p', index === guide.defaultOrder.indexOf(id) ? park.hours : 'Swapped day · check current hours and entertainment.', 'subtle'));
+  if (park.dateNotes[date]) lead.append(node('p', park.dateNotes[date], 'subtle'));
+  root.append(lead, parkMap(park));
+  if (park.transport) root.append(hotelDirections(park.transport));
+  const grid = node('div', '', 'plan');
+  const route = itineraryPanel(park, 'Follow the areas in order or move rides around your Lightning Lane windows, waits and breaks.');
   if (park.transport) {
     const returnLink = node('a', 'Back to hotel directions', 'transport-source');
     returnLink.href = '#hotel-directions';
@@ -420,16 +470,23 @@ function render() {
   if (!guide) return;
   parkMapController?.destroy();
   parkMapController = undefined;
-  document.body.classList.toggle('detail-view', section !== 'overview');
   byId('hero-detail').textContent = guide.dates + ' · Coronado Springs';
-  const buttons = [['overview', 'Overview'], ...order.map(id => [id, parkById(id).title]), ['prep', 'Trip prep']];
+  const buttons = [['overview', 'Overview']];
+  const [arrival, departure] = guide.travelDays ?? [];
+  if (arrival) buttons.push([arrival.id, arrival.label]);
+  buttons.push(...order.map(id => [id, parkById(id).title]));
+  if (departure) buttons.push([departure.id, departure.label]);
+  buttons.push(['prep', 'Trip prep']);
+  const selectedTravelDay = guide.travelDays?.find(day => day.id === section);
+  if (!buttons.some(([id]) => id === section)) section = 'overview';
+  document.body.classList.toggle('detail-view', section !== 'overview');
   byId('nav').replaceChildren(...buttons.map(([id, title]) => {
     const button = action(title, () => pick(id));
     if (id === section) button.setAttribute('aria-current', 'page');
     return button;
   }));
   byId('content').replaceChildren(section === 'overview' ? overview() :
-    section === 'prep' ? planning() : parkDay(section));
+    section === 'prep' ? planning() : selectedTravelDay ? travelDay(selectedTravelDay) : parkDay(section));
   syncProgress();
   byId('guide').hidden = false;
   const nav = byId('nav');

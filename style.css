@@ -61,6 +61,8 @@ nav button[aria-current] { background: var(--green); color: #fff; border-color: 
 .tile { border-top: 4px solid var(--accent, #809878); }
 .tile h3 { margin-top: .35rem; }
 .tile button { margin-top: .8rem; }
+.travel-tile { --accent: #597568; }
+.travel-flight { font-weight: 700; }
 .studios { --accent: #a34d32; }
 .castle { --accent: #a47b2d; }
 .water { --accent: #287e81; }
@@ -138,6 +140,7 @@ nav button[aria-current] { background: var(--green); color: #fff; border-color: 
 .choices li { padding: .7rem 0; border-top: 1px solid var(--line); }
 .choices li:last-child { padding-bottom: 0; }
 .choices .ref { display: inline-block; margin-top: .35rem; }
+.choices .offsite-map { margin-left: .75rem; }
 .stack { display: grid; gap: .8rem; }
 details summary { cursor: pointer; font-weight: 700; }
 select { min-height: 44px; border: 1px solid #a8b7aa; background: #fff; border-radius: .35rem; padding: .35rem; color: var(--ink); }

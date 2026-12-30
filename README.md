@@ -12,4 +12,6 @@ On the site, sign in as an editor and upload the private guide JSON under **Upda
 
 Each park has an interactive map that uses artwork from Disney's guide map. Itinerary and dining links select and zoom to the corresponding pin. Off-site dining locations open in Google Maps. Disney's full guide map and legend are also available. The itinerary includes separate directions from and back to Coronado Springs.
 
+Arrival and Departure are fixed travel days with shared checklists. Park swaps apply only to the five park days.
+
 Keep itinerary JSON, personal previews and service account keys outside this public repository. The Firebase web configuration identifies the project. Firestore rules enforce access.

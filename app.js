@@ -14,6 +14,32 @@ let progressReady = false;
 let progress = new Map();
 let pendingProgress = new Map();
 let parkMapController;
+let showAdvanceNotes = false;
+let displayedTripStarted = false;
+let bookingCutoffTimer;
+
+function tripHasStarted() {
+  return Date.now() >= Date.parse(guide?.startsAt);
+}
+
+function showBookingsInAdvance() {
+  return showAdvanceNotes || !tripHasStarted();
+}
+
+function scheduleBookingCutoff() {
+  clearTimeout(bookingCutoffTimer);
+  const remaining = Date.parse(guide?.startsAt) - Date.now();
+  if (remaining > 0) {
+    bookingCutoffTimer = setTimeout(() => {
+      if (tripHasStarted() !== displayedTripStarted) render();
+      else scheduleBookingCutoff();
+    }, Math.min(remaining, 24 * 60 * 60 * 1000));
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && tripHasStarted() !== displayedTripStarted) render();
+});
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -100,7 +126,8 @@ function validOrder(value) {
 function validChoices(items) {
   return Array.isArray(items) && items.every(item => typeof item?.title === 'string' &&
     typeof item.detail === 'string' && (!item.url || /^https:\/\/\S+$/.test(item.url)) &&
-    (!item.mapUrl || /^https:\/\/www\.google\.com\/maps\//.test(item.mapUrl)));
+    (!item.mapUrl || /^https:\/\/www\.google\.com\/maps\//.test(item.mapUrl)) &&
+    (item.advance === undefined || typeof item.advance === 'boolean'));
 }
 
 const validLinks = links => Array.isArray(links) && links.every(item =>
@@ -142,6 +169,8 @@ function parseGuide(payload) {
   const data = JSON.parse(payload.json);
   const good = data && data.title === 'Disney World 2027' &&
     ['dates', 'resort', 'resortDetail', 'notice'].every(key => typeof data[key] === 'string') &&
+    (data.startsAt === undefined || typeof data.startsAt === 'string' &&
+      /(?:Z|[+-]\d{2}:\d{2})$/.test(data.startsAt) && Number.isFinite(Date.parse(data.startsAt))) &&
     validOrder(data.defaultOrder) && Array.isArray(data.datesOfParks) && data.datesOfParks.length === 5 &&
     data.datesOfParks.every((date, index) => date === '2027-02-' + String(index + 6).padStart(2, '0')) &&
     Array.isArray(data.parks) && validOrder(data.parks.map(park => park?.id)) &&
@@ -355,10 +384,12 @@ function itineraryPanel({ id, route: stops }, description) {
     item.append(heading);
     if (stop.status) item.append(node('p', stop.status, 'ride-status'));
     item.append(textWithKeywords(stop.detail, 'step-detail'));
-    if (stop.booking) {
+    const advance = showBookingsInAdvance() && stop.booking?.advance;
+    const dayOf = stop.booking?.dayOf;
+    if (advance || dayOf) {
       const booking = node('section', '', 'step-booking');
       booking.setAttribute('aria-label', 'Booking information');
-      for (const [label, instruction] of [['Book ahead', stop.booking.advance], ['On your park day', stop.booking.dayOf]]) {
+      for (const [label, instruction] of [['Book ahead', advance], ['On your park day', dayOf]]) {
         if (!instruction) continue;
         const line = textWithKeywords(instruction);
         line.prepend(node('strong', label), document.createTextNode(' · '));
@@ -487,9 +518,21 @@ function parkDay(id) {
 function planning() {
   const root = node('div', '', 'stack');
   root.append(node('h2', 'Trip prep'));
-  for (const [title, items] of [['Booking checklist', guide.checklist], ['Resort and free areas', guide.extras]]) {
+  const checklist = guide.checklist.filter(item => !item.advance || showBookingsInAdvance());
+  for (const [title, items] of [['Booking checklist', checklist], ['Resort and free areas', guide.extras]]) {
     const card = panel(title);
     card.append(choices(items));
+    if (items === checklist && tripHasStarted()) {
+      const toggle = action(showAdvanceNotes ? 'Hide advance booking notes' : 'Show advance booking notes', () => {
+        showAdvanceNotes = !showAdvanceNotes;
+        render();
+        byId('advance-booking-toggle')?.focus();
+      });
+      toggle.id = 'advance-booking-toggle';
+      toggle.className = 'advance-booking-toggle';
+      toggle.setAttribute('aria-pressed', String(showAdvanceNotes));
+      card.append(toggle);
+    }
     root.append(card);
   }
   const sources = panel('Official Disney resources');
@@ -506,6 +549,8 @@ function planning() {
 
 function render() {
   if (!guide) return;
+  displayedTripStarted = tripHasStarted();
+  scheduleBookingCutoff();
   parkMapController?.destroy();
   parkMapController = undefined;
   byId('hero-detail').textContent = guide.dates + ' · Coronado Springs';
@@ -598,6 +643,8 @@ async function start() {
     stopWatching.forEach(stop => stop());
     stopWatching = [];
     guide = order = saveSwap = undefined;
+    showAdvanceNotes = displayedTripStarted = false;
+    clearTimeout(bookingCutoffTimer);
     parkMapController?.destroy();
     parkMapController = undefined;
     document.body.classList.remove('detail-view');

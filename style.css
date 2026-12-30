@@ -63,6 +63,11 @@ nav button[aria-current] { background: var(--green); color: #fff; border-color: 
 .tile button { margin-top: .8rem; }
 .travel-tile { --accent: #597568; }
 .travel-flight { font-weight: 700; }
+.travel-timing { margin-bottom: .85rem; }
+.travel-timing dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; margin: .7rem 0; }
+.travel-timing dl > div { padding: .65rem .75rem; background: #f3f6ed; border-radius: .55rem; }
+.travel-timing dt { font-size: 1.2rem; font-weight: 750; }
+.travel-timing dd { margin: .2rem 0 0; line-height: 1.35; }
 .studios { --accent: #a34d32; }
 .castle { --accent: #a47b2d; }
 .water { --accent: #287e81; }
@@ -153,6 +158,7 @@ footer { font-size: .85rem; margin: 1.65rem 0 .5rem; }
   nav { flex-wrap: nowrap; overflow-x: auto; padding: .23rem .14rem .55rem; }
   nav button { flex: none; padding-inline: .68rem; white-space: nowrap; }
   .transport-grid { grid-template-columns: minmax(0, 1fr); }
+  .travel-timing dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .map-controls p { flex-basis: 100%; }
   .itinerary-item { padding-inline: .62rem; }
   .map-frame { height: clamp(300px, 92vw, 380px); }

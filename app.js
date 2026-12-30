@@ -155,6 +155,8 @@ function parseGuide(payload) {
       Array.isArray(data.travelDays) && data.travelDays.length === travelIds.length &&
       data.travelDays.every((day, index) => day?.id === travelIds[index] &&
         ['label', 'date', 'title', 'flight', 'intro'].every(key => typeof day[key] === 'string') &&
+        (day.timing === undefined || Array.isArray(day.timing) && day.timing.every(entry =>
+          Array.isArray(entry) && entry.length === 2 && entry.every(value => typeof value === 'string'))) &&
         (day.hotelRide === undefined || day.hotelRide &&
           ['label', 'destination', 'address', 'detail'].every(key => typeof day.hotelRide[key] === 'string') &&
           /^https:\/\/www\.google\.com\/maps\//.test(day.hotelRide.mapUrl)) &&
@@ -375,6 +377,17 @@ function travelDay(day) {
   lead.append(node('p', day.date, 'date'), node('h2', day.title),
     node('p', day.flight, 'travel-flight'), node('p', day.intro));
   root.append(lead);
+  if (day.timing?.length) {
+    const timing = panel('Timing at a glance', 'panel travel-timing');
+    const times = node('dl');
+    for (const [time, target] of day.timing) {
+      const entry = node('div');
+      entry.append(node('dt', time), node('dd', target));
+      times.append(entry);
+    }
+    timing.append(times, node('p', 'Local Eastern time. Ground transport times are planning targets.', 'subtle'));
+    root.append(timing);
+  }
   if (day.hotelRide) {
     const ride = day.hotelRide;
     const callout = panel(ride.label, 'panel hotel-transport hotel-ride');

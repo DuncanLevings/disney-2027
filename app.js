@@ -155,6 +155,9 @@ function parseGuide(payload) {
       Array.isArray(data.travelDays) && data.travelDays.length === travelIds.length &&
       data.travelDays.every((day, index) => day?.id === travelIds[index] &&
         ['label', 'date', 'title', 'flight', 'intro'].every(key => typeof day[key] === 'string') &&
+        (day.hotelRide === undefined || day.hotelRide &&
+          ['label', 'destination', 'address', 'detail'].every(key => typeof day.hotelRide[key] === 'string') &&
+          /^https:\/\/www\.google\.com\/maps\//.test(day.hotelRide.mapUrl)) &&
         validRoute(day.route) && day.route.every(stop => stop.id) && validChoices(day.side)));
   if (!good) throw new Error('The guide is missing required trip or park information.');
   return data;
@@ -371,12 +374,20 @@ function travelDay(day) {
   const lead = node('div', '', 'lead');
   lead.append(node('p', day.date, 'date'), node('h2', day.title),
     node('p', day.flight, 'travel-flight'), node('p', day.intro));
+  root.append(lead);
+  if (day.hotelRide) {
+    const ride = day.hotelRide;
+    const callout = panel(ride.label, 'panel hotel-transport hotel-ride');
+    callout.append(node('strong', ride.destination), node('p', ride.address, 'subtle'),
+      textWithKeywords(ride.detail), link('Open hotel pin in Google Maps', ride.mapUrl, 'transport-source'));
+    root.append(callout);
+  }
   const grid = node('div', '', 'plan');
   const route = itineraryPanel(day, 'Times are Eastern. Flight times come from your booking details. Other times are planning estimates.');
   const side = panel(day.id === 'arrival' ? 'Where to spend the first evening' : 'Before leaving the hotel');
   side.append(choices(day.side));
   grid.append(route, side);
-  root.append(lead, grid);
+  root.append(grid);
   return root;
 }
 

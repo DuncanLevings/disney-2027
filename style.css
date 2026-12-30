@@ -170,6 +170,10 @@ nav button[aria-current] { background: var(--green); color: #fff; border-color: 
 .advance-booking-toggle:hover { background: #e3eee4; }
 .ride-warning { color: #754318; background: #fcf1dc; margin-top: .65rem; padding: .52rem .62rem; border-radius: .45rem; font-size: .92rem; }
 .ride-status { color: #65352b; font-weight: 700; margin: 0 0 .3rem; font-size: .9rem; }
+.ride-tags { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
+.ride-tag { padding: .13rem .52rem; border-radius: .45rem; font-size: .8rem; font-weight: 700; }
+.wait-tag { color: #67400f; background: #f8e8ca; }
+.wet-tag { color: #114b62; background: #dceff7; }
 .step-map-link { display: inline-flex; align-items: center; min-height: 44px; font-size: .9rem; font-weight: 650; }
 .progress-count { color: #1d5e51; font-weight: 700; }
 .route-map { display: flex; list-style: none; flex-wrap: wrap; gap: .45rem; padding: 0; }
@@ -182,6 +186,8 @@ nav button[aria-current] { background: var(--green); color: #fff; border-color: 
 .choices li:last-child { padding-bottom: 0; }
 .choices .ref { display: inline-block; margin-top: .35rem; }
 .choices .offsite-map { margin-left: .75rem; }
+.food-period { margin: 1.1rem 0 .38rem; font-size: .96rem; }
+.food-period + .choices { margin-top: 0; }
 .stack { display: grid; gap: .8rem; }
 details summary { cursor: pointer; font-weight: 700; }
 select { min-height: 44px; border: 1px solid #a8b7aa; background: #fff; border-radius: .35rem; padding: .35rem; color: var(--ink); }

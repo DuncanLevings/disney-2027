@@ -127,7 +127,8 @@ function validChoices(items) {
   return Array.isArray(items) && items.every(item => typeof item?.title === 'string' &&
     typeof item.detail === 'string' && (!item.url || /^https:\/\/\S+$/.test(item.url)) &&
     (!item.mapUrl || /^https:\/\/www\.google\.com\/maps\//.test(item.mapUrl)) &&
-    (item.advance === undefined || typeof item.advance === 'boolean'));
+    (item.advance === undefined || typeof item.advance === 'boolean') &&
+    (item.period === undefined || item.period === 'breakfast-snack'));
 }
 
 const validLinks = links => Array.isArray(links) && links.every(item =>
@@ -140,7 +141,8 @@ function validRoute(stops) {
   return Array.isArray(stops) && stops.length &&
     stops.every(stop => ['time', 'area', 'title', 'detail'].every(key => typeof stop?.[key] === 'string') &&
       (stop.id === undefined || typeof stop.id === 'string' && /^[a-z0-9-]{1,48}$/.test(stop.id)) &&
-      ['direction', 'warning', 'status'].every(key => stop[key] === undefined || typeof stop[key] === 'string') &&
+      ['direction', 'warning', 'status', 'wet'].every(key => stop[key] === undefined || typeof stop[key] === 'string') &&
+      (stop.longWait === undefined || typeof stop.longWait === 'boolean') &&
       (stop.links === undefined || validLinks(stop.links)) && validBooking(stop.booking)) &&
     new Set(stops.flatMap(stop => stop.id ? [stop.id] : [])).size === stops.filter(stop => stop.id).length;
 }
@@ -382,6 +384,12 @@ function itineraryPanel({ id, route: stops }, description) {
       heading.append(node('h4', stop.title));
     }
     item.append(heading);
+    if (stop.longWait || stop.wet) {
+      const tags = node('div', '', 'ride-tags');
+      if (stop.longWait) tags.append(node('span', 'Long waits', 'ride-tag wait-tag'));
+      if (stop.wet) tags.append(node('span', stop.wet, 'ride-tag wet-tag'));
+      item.append(tags);
+    }
     if (stop.status) item.append(node('p', stop.status, 'ride-status'));
     item.append(textWithKeywords(stop.detail, 'step-detail'));
     const advance = showBookingsInAdvance() && stop.booking?.advance;
@@ -469,10 +477,22 @@ function parkDay(id) {
   }
   grid.append(route);
   const side = node('div', '', 'sidebar');
-  for (const [label, items, foodMap] of [['Lightning Lane', park.lanes],
-    ['Vegetarian quick service', park.food, { controller: parkMapController }], ['Shows and entertainment', park.shows]]) {
+  for (const [label, items] of [['Lightning Lane', park.lanes],
+    ['Vegetarian quick service', park.food], ['Shows and entertainment', park.shows]]) {
     const card = panel(label);
-    card.append(choices(items, foodMap));
+    if (items === park.food) {
+      const foodMap = { controller: parkMapController };
+      const meals = items.filter(item => !item.period);
+      const breakfast = items.filter(item => item.period === 'breakfast-snack');
+      if (breakfast.length) {
+        card.append(node('h4', 'Lunch and dinner', 'food-period'), choices(meals, foodMap),
+          node('h4', 'Breakfast, snacks and coffee', 'food-period'), choices(breakfast, foodMap));
+      } else {
+        card.append(choices(meals, foodMap));
+      }
+    } else {
+      card.append(choices(items));
+    }
     side.append(card);
   }
   const fallback = panel('Weather and rest');

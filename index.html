@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#153e37">
+  <title>Disney World 2027</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-inner">
+      <a class="brand" href="./" aria-label="Disney World 2027 home"><span class="star" aria-hidden="true">✦</span> Disney World 2027</a>
+      <button class="small" type="button" id="signout" hidden>Sign out</button>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <div class="hero-inner">
+        <p class="location">Walt Disney World · Florida</p>
+        <h1 id="title">Disney World<br>2027</h1>
+        <p id="hero-detail">Private trip guide</p>
+      </div>
+    </section>
+    <div class="shell">
+      <p id="notice" role="status" hidden></p>
+      <section class="gate panel" id="gate">
+        <h2>Open your trip</h2>
+        <p>Sign in with an invited Google account to open the itinerary.</p>
+        <button type="button" id="signin" disabled>Continue with Google</button>
+      </section>
+      <div id="guide" hidden>
+        <nav id="nav" aria-label="Trip sections"></nav>
+        <section id="content" aria-label="Trip details"></section>
+      </div>
+      <section class="panel" id="editor" hidden>
+        <h2>Update the trip guide</h2>
+        <form id="publish">
+          <label for="upload">Private guide JSON</label>
+          <input id="upload" name="guide" type="file" accept=".json,application/json" required>
+          <button type="submit">Publish guide</button>
+        </form>
+      </section>
+      <footer>Trip guide · Park information links to Disney</footer>
+    </div>
+  </main>
+</body>
+</html>
